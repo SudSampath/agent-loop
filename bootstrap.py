@@ -113,13 +113,26 @@ def doctor(args):
             binary = find_agent(agent)
             checks[agent + ' native executable or PowerShell shim'] = bool(binary and Path(binary).suffix.lower() in ('.exe', '.ps1'))
     checks['workspace exists'] = Path(cfg['workspace']).is_dir()
+    skill_mismatches = []
+    sources = sorted((ROOT / 'skills').rglob('*.md'))
     for agent, name in [('codex', 'AGENTS.md'), ('claude', 'CLAUDE.md')]:
         home = Path(cfg[agent + '_home'])
         p = home / name
         checks[agent + ' instructions'] = p.exists() and cfg['instructions'].strip() in p.read_text(encoding='utf-8')
         launcher = prefix / 'bin' / ('agent-loop-' + agent + ('.ps1' if WINDOWS else ''))
         checks[agent + ' launcher'] = launcher.is_file() if WINDOWS else os.access(launcher, os.X_OK)
-        checks[agent + ' reviewed skills'] = all((home / 'skills' / p.relative_to(ROOT / 'skills')).exists() and (home / 'skills' / p.relative_to(ROOT / 'skills')).read_bytes() == p.read_bytes() for p in (ROOT / 'skills').rglob('*.md'))
+        skills_match = True
+        for source in sources:
+            relative = source.relative_to(ROOT / 'skills')
+            target = home / 'skills' / relative
+            if not target.is_file():
+                skill_mismatches.append(f'MISSING {agent} skill {relative.as_posix()}')
+                skills_match = False
+            elif target.read_bytes() != source.read_bytes():
+                skill_mismatches.append(f'MODIFIED {agent} skill {relative.as_posix()}')
+                skills_match = False
+        if skills_match:
+            checks[agent + ' reviewed skills'] = True
     if cfg['vault']:
         checks['vault INDEX.md'] = (Path(cfg['vault']) / 'INDEX.md').is_file()
     if cfg['optimizers']:
@@ -127,8 +140,17 @@ def doctor(args):
             checks[tool + ' on PATH'] = bool(shutil.which(tool))
     for name, ok in checks.items():
         print(('OK      ' if ok else 'MISSING ') + name)
-    print('Authentication, hook trust, proxy routing, and knowledge loading require the live smoke checks in docs/setup.md.')
-    return 0 if all(checks.values()) else 1
+    for mismatch in skill_mismatches:
+        print(mismatch)
+    routing_results = []
+    for agent, home_variable in [('codex', 'CODEX_HOME'), ('claude', 'CLAUDE_CONFIG_DIR')]:
+        base_url = getattr(args, agent + '_base_url')
+        if getattr(args, agent + '_routing') or base_url is not None:
+            from routing_doctor import check_routing
+            home = path(os.environ.get(home_variable) or cfg[agent + '_home'])
+            routing_results.append(check_routing(agent, home, base_url))
+    print('Inference routing, hook trust, and knowledge loading require the live smoke checks in docs/setup.md.')
+    return 0 if all(checks.values()) and not skill_mismatches and all(routing_results) else 1
 
 
 def main():
@@ -145,6 +167,10 @@ def main():
     p.add_argument('--dry-run', action='store_true')
     p = sub.add_parser('doctor')
     p.add_argument('--prefix', default='~/.local')
+    p.add_argument('--codex-routing', action='store_true', help='Check the observed Codex route and local model catalog')
+    p.add_argument('--codex-base-url', metavar='URL', help='Check an explicit Codex base URL, such as the URL from /model')
+    p.add_argument('--claude-routing', action='store_true', help='Check the observed Claude Code route and local model catalog')
+    p.add_argument('--claude-base-url', metavar='URL', help='Check an explicit Claude Code base URL')
     p = sub.add_parser('orca-shell', help='Route bare agent commands in Orca Bash/Zsh terminals through wrappers')
     p.add_argument('--prefix', default='~/.local')
     p.add_argument('--rc', action='append', required=True, help='Bash/Zsh startup file; repeat for multiple files')

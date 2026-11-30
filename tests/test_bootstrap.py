@@ -1,10 +1,13 @@
 import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 from pathlib import Path
 import subprocess
 import shutil
+import socket
 import sys
 import tempfile
+import threading
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,8 +25,10 @@ class BootstrapTests(unittest.TestCase):
         self.bin = self.base / 'bin'
         self.bin.mkdir()
         self.env = dict(os.environ, PATH=str(self.bin) + os.pathsep + os.environ['PATH'])
-        self.env.pop('CODEX_HOME', None)
-        self.env.pop('CLAUDE_CONFIG_DIR', None)
+        for key in ('CODEX_HOME', 'CLAUDE_CONFIG_DIR', 'OPENAI_BASE_URL', 'OPENAI_API_KEY',
+                    'ANTHROPIC_BASE_URL', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN',
+                    'CLAUDE_CODE_USE_BEDROCK', 'CLAUDE_CODE_USE_FOUNDRY', 'CLAUDE_CODE_USE_VERTEX'):
+            self.env.pop(key, None)
         for name in ('codex', 'claude', 'headroom', 'rtk'):
             p = self.bin / name
             p.write_text('#!' + sys.executable + '\nimport os,sys,json\nprint(json.dumps({"args":sys.argv[1:],"codex_home":os.getenv("CODEX_HOME"),"orca":os.getenv("ORCA_TEST")}))\n')
@@ -120,10 +125,156 @@ class BootstrapTests(unittest.TestCase):
     def test_doctor_checks_installed_state(self):
         """Given a complete local fixture, when doctor runs, then report success without authentication claims."""
         self.install()
-        result = subprocess.run([sys.executable, str(ROOT / 'bootstrap.py'), 'doctor', '--prefix', str(self.prefix)],
-                                env=self.env, capture_output=True, text=True, encoding='utf-8')
+        result = self.doctor()
         self.assertEqual(result.returncode, 0, result.stdout)
         self.assertIn('require the live smoke checks', result.stdout)
+
+    def doctor(self, *extra, env=None):
+        return subprocess.run([sys.executable, str(ROOT / 'bootstrap.py'), 'doctor', '--prefix', str(self.prefix), *extra],
+                              env=self.env if env is None else env, capture_output=True, text=True, encoding='utf-8', timeout=10)
+
+    def model_proxy(self, responses):
+        requests = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                requests.append((self.path, {key.lower(): value for key, value in self.headers.items()}))
+                status, payload = responses[self.path]
+                self.send_response(status)
+                if status == 302:
+                    self.send_header('Location', '/unexpected-redirect')
+                self.end_headers()
+                self.wfile.write(json.dumps(payload).encode())
+
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(thread.join, 5)
+        self.addCleanup(server.shutdown)
+        return f'http://127.0.0.1:{server.server_port}', requests
+
+    def test_doctor_reports_missing_and_modified_skills(self):
+        """Given missing and modified skill files, when doctor runs, then report each mismatch without editing it."""
+        self.install()
+        missing = self.codex / 'skills/dream/SKILL.md'
+        modified = self.claude / 'skills/draft-gtm/references/pattern.md'
+        missing.unlink()
+        modified.write_bytes(b'Local revision')
+        result = self.doctor()
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn('MISSING codex skill dream/SKILL.md', result.stdout)
+        self.assertIn('MODIFIED claude skill draft-gtm/references/pattern.md', result.stdout)
+        self.assertNotIn('MISSING claude', result.stdout)
+        self.assertFalse(missing.exists())
+        self.assertEqual(modified.read_bytes(), b'Local revision')
+
+    def test_doctor_checks_both_routed_catalogs_only_when_requested(self):
+        """Given two loopback catalogs, when routing checks are enabled, then use the observed endpoints and credential headers."""
+        self.install()
+        codex_path = '/p/test-worktree/v1/models?client_version=0.172.0'
+        url, requests = self.model_proxy({
+            '/health': (200, {'service': 'headroom-proxy', 'status': 'healthy', 'ready': True}),
+            codex_path: (200, {'models': [{'slug': 'private-codex-model'}]}),
+            '/v1/models': (200, {'data': [{'id': 'private-claude-model'}]}),
+        })
+        active_codex = self.base / 'orca-codex-home'
+        active_codex.mkdir()
+        (active_codex / 'auth.json').write_text(json.dumps({
+            'auth_mode': 'chatgpt', 'tokens': {'access_token': 'synthetic-codex-token', 'account_id': 'synthetic-account'},
+        }), encoding='utf-8')
+        (active_codex / 'models_cache.json').write_text('{"client_version":"0.172.0"}', encoding='utf-8')
+        active_claude = self.base / 'orca-claude-home'
+        active_claude.mkdir()
+        (active_claude / 'settings.json').write_text(json.dumps({'env': {'ANTHROPIC_BASE_URL': url}}), encoding='utf-8')
+        (active_claude / '.credentials.json').write_text(json.dumps({
+            'claudeAiOauth': {'accessToken': 'synthetic-claude-token'},
+        }), encoding='utf-8')
+        env = dict(self.env, CODEX_HOME=str(active_codex), OPENAI_BASE_URL=url + '/p/test-worktree/v1',
+                   CLAUDE_CONFIG_DIR=str(active_claude))
+        self.assertEqual(self.doctor(env=env).returncode, 0)
+        self.assertEqual(requests, [])
+
+        result = self.doctor('--codex-routing', '--claude-routing', env=env)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for label in ('Codex', 'Claude Code'):
+            self.assertIn(f'{label} model catalog (1 entry)', result.stdout)
+        self.assertIn('user settings.json', result.stdout)
+        self.assertNotIn('synthetic-', result.stdout + result.stderr)
+        self.assertNotIn('private-', result.stdout + result.stderr)
+        self.assertEqual([path for path, _ in requests], ['/health', codex_path, '/health', '/v1/models'])
+        self.assertNotIn('authorization', requests[0][1])
+        self.assertEqual(requests[1][1]['authorization'], 'Bearer synthetic-codex-token')
+        self.assertEqual(requests[1][1]['chatgpt-account-id'], 'synthetic-account')
+        self.assertNotIn('authorization', requests[2][1])
+        self.assertEqual(requests[3][1]['authorization'], 'Bearer synthetic-claude-token')
+        self.assertEqual(requests[3][1]['anthropic-beta'], 'oauth-2025-04-20')
+        self.assertEqual(requests[3][1]['anthropic-version'], '2023-06-01')
+
+    def test_doctor_reads_codex_user_config_without_environment_override(self):
+        """Given a user-level Codex route, when no URL is supplied, then check it or explain the Python version requirement."""
+        self.install()
+        url, requests = self.model_proxy({
+            '/health': (200, {'service': 'headroom-proxy', 'status': 'healthy'}),
+            '/v1/models': (200, {'models': [{'slug': 'available-model'}]}),
+        })
+        (self.codex / 'config.toml').write_text(f'openai_base_url = "{url}/v1"\n', encoding='utf-8')
+        result = self.doctor('--codex-routing')
+        if sys.version_info >= (3, 11):
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('user config.toml', result.stdout)
+            self.assertEqual([path for path, _ in requests], ['/health', '/v1/models'])
+        else:
+            self.assertEqual(result.returncode, 1, result.stdout)
+            self.assertIn('requires Python 3.11 or later', result.stdout)
+            self.assertEqual(requests, [])
+
+    def test_doctor_checks_direct_and_unverified_routes_without_requests(self):
+        """Given direct or unsupported routes, when checking, then skip HTTP and report action for the unsupported URL."""
+        self.install()
+        result = self.doctor('--codex-routing', '--claude-routing')
+        self.assertEqual(result.returncode, 0, result.stdout)
+        self.assertIn('Codex route: direct', result.stdout)
+        self.assertIn('Claude Code route: direct', result.stdout)
+        result = self.doctor('--codex-base-url', 'https://example.invalid/v1?secret=synthetic')
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn('UNVERIFIED Codex route', result.stdout)
+        self.assertIn('Pass --codex-base-url', result.stdout)
+        self.assertNotIn('synthetic', result.stdout + result.stderr)
+
+    def test_doctor_reports_failed_catalogs_and_does_not_follow_redirects(self):
+        """Given healthy Headroom, when catalog discovery fails, then report the reason without treating it as a proxy outage."""
+        self.install()
+        responses = {'/health': (200, {'service': 'headroom-proxy', 'status': 'healthy'})}
+        url, requests = self.model_proxy(responses)
+        for status, payload, summary in [(401, {}, 'UNVERIFIED Claude Code model catalog (HTTP 401)'),
+                                         (200, {'data': []}, 'Claude Code model catalog missing, empty, or invalid (HTTP 200)'),
+                                         (302, {}, 'Claude Code model catalog missing, empty, or invalid (HTTP 302)')]:
+            with self.subTest(status=status):
+                responses['/v1/models'] = status, payload
+                requests.clear()
+                result = self.doctor('--claude-base-url', url)
+                self.assertEqual(result.returncode, 1, result.stdout)
+                self.assertIn('Headroom proxy is ready', result.stdout)
+                self.assertIn(summary, result.stdout)
+                self.assertEqual([path for path, _ in requests], ['/health', '/v1/models'])
+
+    def test_doctor_with_unreachable_or_wrong_service(self):
+        """Given an unavailable or unrelated local service, when doctor checks it, then skip authenticated discovery."""
+        self.install()
+        with socket.socket() as bound:
+            bound.bind(('127.0.0.1', 0))
+            result = self.doctor('--codex-base-url', f'http://127.0.0.1:{bound.getsockname()[1]}/v1')
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn('Codex Headroom proxy unreachable', result.stdout)
+        url, requests = self.model_proxy({'/health': (200, {'service': 'other', 'status': 'healthy'})})
+        result = self.doctor('--codex-base-url', url + '/v1')
+        self.assertEqual(result.returncode, 1, result.stdout)
+        self.assertIn('did not report a ready Headroom proxy', result.stdout)
+        self.assertEqual([path for path, _ in requests], ['/health'])
 
     def test_hook_passes_through_bad_input(self):
         """Given malformed hook input, when adapter runs, then leave normal tool execution usable."""

@@ -95,6 +95,18 @@ agent-loop-codex --version
 agent-loop-claude --version
 ```
 
+The default `doctor` runs offline. It lists missing and modified reviewed skills by agent and relative path. Review local edits before reinstalling.
+
+From the terminal you want to diagnose, run the checkout's `bootstrap.py` with either or both routing checks:
+
+```sh
+python3 /path/to/agent-loop/bootstrap.py doctor --codex-routing --claude-routing
+```
+
+Doctor checks the base URL from the current environment or the active agent home's user settings. Reading Codex `config.toml` requires Python 3.11 or later. If a launcher, profile, or worktree supplies a different URL, pass `--codex-base-url URL` or `--claude-base-url URL` using the value shown by the launcher or Codex's `/model` warning. Either URL option enables its corresponding check.
+
+For local Headroom, doctor checks `/health` and reads the model catalog with credentials available in the environment or the agent's local credential file. It uses the cached Codex client version when available. If Claude Code stores its login in the OS keychain, doctor may report a ready proxy and an unverified catalog. A failed or unverified requested check returns exit status 1. The check sends no inference requests and prints only the route source, proxy status, and catalog count.
+
 Then open each agent in a disposable repository and ask: “List the instruction sources you loaded, the selected knowledge location, and the available skills. Read git status, make no changes, and report the result.” Verify both report the right paths and account context. Try a synthetic PRD outline to verify skill references. These live calls consume your normal agent usage.
 
 If optimizers are enabled, check the proxy health at `http://127.0.0.1:8787/health` after a wrapped session starts. Check Headroom's logs/status and an actual tool invocation, not just binary presence. Bare CLI launches bypass Headroom. The original Mac runbook observed wrapped Claude Remote Control limitations and other custom-endpoint feature differences; use the bare CLI for features that require the normal endpoint.
