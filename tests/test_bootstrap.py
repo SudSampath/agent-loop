@@ -117,6 +117,31 @@ class BootstrapTests(unittest.TestCase):
         self.install(ok=False)
         self.assertFalse(self.prefix.exists())
 
+    def test_work_folder_routes_employer_notes(self):
+        """Given a vault with an employer folder, when installing with --work-folder, then both agents are told to write employer notes there and doctor checks it."""
+        vault = self.base / 'my vault'
+        (vault / 'acme corp').mkdir(parents=True)
+        (vault / 'INDEX.md').write_text('# Index\n')
+        self.install('--vault', str(vault), '--work-folder', 'acme corp')
+        line = f'Current work folder: `{(vault / "acme corp").resolve()}`'
+        self.assertIn(line, (self.codex / 'AGENTS.md').read_text(encoding='utf-8'))
+        self.assertIn(line, (self.claude / 'CLAUDE.md').read_text(encoding='utf-8'))
+        result = subprocess.run([sys.executable, str(ROOT / 'bootstrap.py'), 'doctor', '--prefix', str(self.prefix)],
+                                env=self.env, capture_output=True, text=True, encoding='utf-8')
+        self.assertIn('OK      work folder', result.stdout)
+
+    def test_invalid_work_folder_changes_nothing(self):
+        """Given a missing, escaping, or vault-less work folder, when installing, then fail before any write."""
+        vault = self.base / 'vault'
+        vault.mkdir()
+        (vault / 'INDEX.md').write_text('# Index\n')
+        (self.base / 'outside').mkdir()
+        self.install('--work-folder', 'acme', ok=False)
+        self.install('--vault', str(vault), '--work-folder', 'missing', ok=False)
+        self.install('--vault', str(vault), '--work-folder', '../outside', ok=False)
+        self.install('--vault', str(vault), '--work-folder', '.', ok=False)
+        self.assertFalse(self.prefix.exists())
+
     def test_doctor_checks_installed_state(self):
         """Given a complete local fixture, when doctor runs, then report success without authentication claims."""
         self.install()

@@ -28,6 +28,8 @@ For a vault: install Obsidian, connect your chosen Sync vault, wait for Fully Sy
 python3 bootstrap.py install --workspace "$HOME/Projects" --vault "$HOME/Documents/My Knowledge"
 ```
 
+To keep the current employer's notes in their own vault folder, create it, then add `--work-folder "Employer Name"` (relative to the vault). Both agents are told to write that employer's notes there, and `doctor` checks the folder exists.
+
 The repository's reviewed skills remain its portable snapshot. Changes to vault skill definitions are not automatically imported. Review and synchronize intentional updates into this repository, then reinstall. Context such as profile and voice remains in the selected vault.
 
 ## 3. Optional optimizers (macOS/Linux/WSL2)

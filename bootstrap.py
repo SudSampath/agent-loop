@@ -28,6 +28,13 @@ def install(args):
     vault = path(args.vault) if args.vault else None
     if vault and not (vault / 'INDEX.md').is_file():
         raise ValueError('Selected vault must exist and contain INDEX.md; finish syncing first')
+    work = None
+    if args.work_folder:
+        if not vault:
+            raise ValueError('--work-folder needs --vault')
+        work = path(vault / args.work_folder)
+        if not work.is_relative_to(vault) or work == vault or not work.is_dir():
+            raise ValueError(f'Work folder must be an existing folder inside the vault: {work}')
     if args.optimizers:
         if WINDOWS:
             raise ValueError('Native Windows supports the core harness. Use WSL2 for --optimizers; no files were changed.')
@@ -38,6 +45,9 @@ def install(args):
     body += f'\n## This machine\n\nProject root: `{workspace}`.\n'
     body += (f'Active knowledge vault: `{vault}`. Read its INDEX.md before relevant research.\n' if vault
              else 'No knowledge vault configured. Use repository context; ask for missing personal context when needed.\n')
+    if work:
+        body += (f'Current work folder: `{work}`. Write new notes about the current employer\'s work there, '
+                 'and read its INDEX.md first when present. Keep other employers\' material out of it.\n')
     profile = [vault / 'me' / name for name in PROFILE if vault and (vault / 'me' / name).is_file()]
     if profile:
         body += ('\n## The user\n\nWho the user is, how they write, and who they write for live in these files. '
@@ -70,6 +80,7 @@ def install(args):
     for source in (ROOT / 'skills').rglob('*.md'):
         planned[runtime / 'skills' / source.relative_to(ROOT / 'skills')] = source.read_text(encoding='utf-8')
     cfg = {'instructions': body, 'workspace': str(workspace), 'vault': str(vault) if vault else None,
+           'work_folder': str(work) if work else None,
            'optimizers': args.optimizers, 'port': args.port,
            **{agent + '_home': str(home) for agent, home in homes.items()}}
     planned[runtime / 'machine.json'] = json.dumps(cfg, indent=2) + '\n'
@@ -122,6 +133,8 @@ def doctor(args):
         checks[agent + ' reviewed skills'] = all((home / 'skills' / p.relative_to(ROOT / 'skills')).exists() and (home / 'skills' / p.relative_to(ROOT / 'skills')).read_bytes() == p.read_bytes() for p in (ROOT / 'skills').rglob('*.md'))
     if cfg['vault']:
         checks['vault INDEX.md'] = (Path(cfg['vault']) / 'INDEX.md').is_file()
+    if cfg.get('work_folder'):
+        checks['work folder'] = Path(cfg['work_folder']).is_dir()
     if cfg['optimizers']:
         for tool in ('headroom', 'rtk'):
             checks[tool + ' on PATH'] = bool(shutil.which(tool))
@@ -138,6 +151,7 @@ def main():
     p.add_argument('--prefix', default='~/.local')
     p.add_argument('--workspace', required=True)
     p.add_argument('--vault')
+    p.add_argument('--work-folder', help="Folder inside the vault for the current employer's notes")
     p.add_argument('--codex-home', default=os.environ.get('CODEX_HOME', '~/.codex'))
     p.add_argument('--claude-home', default=os.environ.get('CLAUDE_CONFIG_DIR', '~/.claude'))
     p.add_argument('--optimizers', action='store_true')
