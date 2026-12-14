@@ -129,6 +129,16 @@ CODEX_HOME="$HOME/.codex-work" CLAUDE_CONFIG_DIR="$HOME/.claude-work" "$HOME/.lo
 
 Authenticate those homes afresh. Add only an approved work vault using `--vault`; omit it to start from repository context. Separate homes are not a security sandbox: both processes still have your OS account's file access, and provider credentials may use OS-level stores. Never move employer data between jobs. Reuse generic methods and templates only.
 
+### Employer-managed machine, one set of homes
+
+On a laptop issued by an employer, you can keep the existing homes and sign each client into the organization:
+
+1. Sign Claude Code in through the organization's identity provider with `claude auth login --sso`. Confirm the organization and plan with `claude auth status`. Connectors tied to a personal claude.ai account do not carry over; reconnect only the ones the organization approves.
+2. Keep a client on its existing account until the organization provides one. Record that choice in a local note.
+3. Create a folder for that employer inside the vault and reinstall with `--work-folder "<folder>"`, so new work notes land there.
+4. Add the employer's GitHub account next to any existing one with `gh auth login --web`, then run `gh auth setup-git`. Git uses whichever account `gh auth switch` made active. Give the employer's clones their own commit identity with a conditional include, for example `git config --global includeIf."gitdir:~/Projects/<employer>/".path ~/.gitconfig-<employer>`.
+5. Clone the employer's repositories under that folder. Add the folder to Orca with `orca repo add --path <folder> --kind folder` for questions that span repositories. Add an individual repository as a Git project when you need worktrees for it. A local `AGENTS.md` and a `CLAUDE.md` containing `@AGENTS.md` at the folder root can record which account, cloud profile and work folder apply. Keep that file local; it does not belong in this repository.
+
 ## Updates and rollback
 
 **Upgrading from the pre-rename `sudarshans-agent-loop`:** rerun `install` (and `orca-shell` / `dream-schedule` if you used them) with the same options. Managed blocks in AGENTS.md, CLAUDE.md, and shell startup files are migrated to the new markers in place; the old nightly Dream job is retired. Old `sudarshan-codex`/`sudarshan-claude` launchers and `lib/sudarshan-agent-loop` are left so existing Orca overrides keep working: repoint Orca to `agent-loop-codex`/`agent-loop-claude`, then delete them. Update your clone's remote with `git remote set-url origin https://github.com/SudSampath/agent-loop.git` (GitHub also redirects the old URL).
