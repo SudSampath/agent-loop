@@ -11,6 +11,7 @@ import argparse
 import json
 from pathlib import Path
 import plistlib
+import shlex
 import tomllib
 
 from adapters.codex.routing import atomic_write
@@ -19,7 +20,17 @@ from verification.runtime_inventory import endpoint_kind
 CODEX_HOME = Path.home() / '.codex'
 APP = Path('/Applications/ChatGPT.app')
 # RTK has no Codex hook processor; a wrapper adapts `rtk rewrite` to the hook contract.
-RTK_HOOK_EXECUTABLES = ('rtk', 'rtk-codex-hook.py')
+# The bootstrap harness installs its adapter as `<python> .../rtk_hook.py`.
+RTK_HOOK_EXECUTABLES = ('rtk', 'rtk-codex-hook.py', 'rtk_hook.py')
+
+
+def invokes_rtk(command):
+    """True when the command runs RTK directly or through a known adapter script."""
+    try:
+        words = shlex.split(command or '')
+    except ValueError:
+        words = (command or '').split()
+    return any(Path(word).name in RTK_HOOK_EXECUTABLES for word in words[:2])
 
 
 def rtk_handlers(hooks_file):
@@ -28,7 +39,7 @@ def rtk_handlers(hooks_file):
     return [f'{hooks_file}:pre_tool_use:{group_index}:{handler_index}'
             for group_index, group in enumerate(data.get('hooks', {}).get('PreToolUse', []))
             for handler_index, handler in enumerate(group.get('hooks', []))
-            if Path((handler.get('command') or ' ').split()[0]).name in RTK_HOOK_EXECUTABLES]
+            if invokes_rtk(handler.get('command'))]
 
 
 def status(home=CODEX_HOME, app=APP):
