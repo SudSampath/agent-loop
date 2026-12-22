@@ -333,6 +333,22 @@ class BootstrapTests(unittest.TestCase):
         self.assertIn("'/dream --unattended --dry-run'", script.read_text())
 
     @unittest.skipIf(WINDOWS, 'Optional launchd/systemd integration')
+    def test_dream_schedule_finds_claude_with_a_bare_scheduler_path(self):
+        """Given a scheduler that starts with only system directories on PATH, when the nightly script runs, then it still finds claude."""
+        vault = self.base / 'vault'
+        vault.mkdir()
+        (vault / 'INDEX.md').write_text('# Index\n')
+        self.install('--vault', str(vault))
+        self.dream_schedule()
+        script = self.prefix / 'lib/agent-loop/dream-nightly.sh'
+        bare = {'HOME': str(self.base / 'home'), 'PATH': '/usr/bin:/bin:/usr/sbin:/sbin', 'CLAUDE_CONFIG_DIR': str(self.claude)}
+        result = subprocess.run([str(script)], env=bare, capture_output=True, text=True)
+        log = next((self.prefix / 'state/agent-loop/dream').glob('*.log')).read_text()
+        self.assertEqual(result.returncode, 0, log)
+        self.assertNotIn('missing from PATH', log)
+        self.assertIn('/dream --unattended', log)
+
+    @unittest.skipIf(WINDOWS, 'Optional launchd/systemd integration')
     def test_dream_schedule_requires_vault_launcher_and_valid_time(self):
         """Given missing prerequisites or a bad time, when Dream is scheduled, then refuse without writing; explicit paths work without the harness."""
         import shlex
