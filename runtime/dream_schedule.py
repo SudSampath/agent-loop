@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 
@@ -16,12 +17,21 @@ LEGACY_LABEL = 'com.sudarshan-agent-loop.dream'
 LEGACY_UNIT = 'sudarshan-agent-loop-dream'
 
 
-def script_content(launcher, workspace, vault, logs, propose_only):
+def tool_dirs():
+    """Directories holding the tools the launcher and hooks look up, for schedulers that start with a bare PATH."""
+    found = [str(Path(path).absolute().parent) for path in map(shutil.which, ('claude', 'headroom', 'rtk')) if path]
+    # ~/.local/bin is where Claude's own installer puts it; keep it as a fallback if a found directory later moves.
+    return list(dict.fromkeys(found + [str(Path.home() / '.local/bin')]))
+
+
+def script_content(launcher, workspace, vault, logs, propose_only, path_dirs):
     prompt = '/dream --unattended' + (' --dry-run' if propose_only else '')
     # One Claude run covers both clients: the skill reads Claude and Codex transcripts.
     # Unattended file moves need the bypass flag; the skill itself never commits or pushes.
     return '\n'.join([
         '#!/bin/sh', 'set -u',
+        # launchd and systemd do not read the shell profile that normally sets PATH.
+        f'export PATH={shlex.quote(os.pathsep.join(path_dirs))}:"$PATH"',
         f'cd {shlex.quote(str(workspace))} || exit 1',
         f'mkdir -p {shlex.quote(str(logs))}',
         f'log={shlex.quote(str(logs))}/"$(date +%F).log"',
@@ -87,7 +97,7 @@ def install(args):
     home = Path.home()
     logs = prefix / 'state/agent-loop/dream'
     script = prefix / 'lib/agent-loop/dream-nightly.sh'
-    planned = {script: script_content(launcher, workspace, vault, logs, args.propose_only)}
+    planned = {script: script_content(launcher, workspace, vault, logs, args.propose_only, tool_dirs())}
     if sys.platform == 'darwin':
         planned[home / f'Library/LaunchAgents/{LABEL}.plist'] = launchd_plist(script, args.hour, args.minute, logs)
         domain = f'gui/{os.getuid()}'
