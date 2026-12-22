@@ -29,3 +29,15 @@ After applying the previewed shell block to the source Mac with its existing opt
 The standalone macOS integration in `integrations/desktop-agent-optimization` passed 49 Given/When/Then tests using synthetic data and temporary config/state directories. The core suite ran 29 tests successfully with one platform-specific skip. The component requires Python 3.11+ and remains separate from bootstrap installation and the portable core.
 
 Separate manual probes established bundled-backend configuration acceptance, a guarded loopback Headroom round trip preserving synthetic auth/account headers, an unprefixed native RTK command, and a native Responses WebSocket connection through Headroom with ChatGPT sign-in retained for a synthetic tool workflow. These are version-specific observations; private machine evidence and live configuration are excluded from the repository. Headroom PERF log lines were joined to that native WebSocket connection to attribute its optimization; the joined total matched Headroom's session-end total. Claude desktop showed RTK in a local Code session's Git command; its Code sessions ignored a user-set `ANTHROPIC_BASE_URL`, so Claude desktop coverage is RTK-only. After a ChatGPT desktop update, an unattended probe confirmed that bundled Codex 0.162.0-alpha.17.2 still applied the RTK hook with its saved trust; negative runs without the hook and with stale trust failed. Boot, authentication renewal, broader UI/failure behavior, and fixture-only savings remain unverified. Automatic outage fallback is unimplemented.
+
+## RTK 1.3.0 re-verification — 2026-12-16
+
+Rechecked on macOS with RTK 1.3.0, Headroom 0.37.0, Codex CLI 0.175.0 and Claude Code 2.1.350, replacing the RTK 0.49.0 baseline.
+
+- `rtk rewrite` returns exit code 3 with a rewrite for Git, `ls` and `grep` commands, including compound commands and quoted arguments. It returns exit code 1 with no output for commands it does not handle. The Codex adapter accepts 0 and 3, so the contract still holds.
+- `rtk hook claude` returns `updatedInput` with the rewritten command and passes unhandled commands through. Both client configurations scope the RTK hook to the `Bash` matcher.
+- The installed Codex adapter returns `allow` with the rewritten command, passes unhandled commands through, and exits silently on malformed input.
+- In a live check, one non-interactive `codex exec` run in a disposable repository executed `rtk git status` when asked for `git status`, so the trusted hook was applied. Live Claude Code sessions recorded rewritten commands in `rtk gain`.
+- `verification.codex_desktop status` previously missed the harness adapter, because it only matched a command starting with `rtk` or `rtk-codex-hook.py`. It now recognises `rtk_hook.py` run through an interpreter, with two new Given/When/Then tests. The integration suite passes 51 tests, and the core suite passes with 4 platform skips.
+
+Not rechecked: Headroom routing under the new RTK version, ChatGPT and Claude desktop app sessions, and token-savings accuracy.

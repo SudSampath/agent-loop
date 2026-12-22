@@ -34,7 +34,7 @@ The repository's reviewed skills remain its portable snapshot. Changes to vault 
 
 ## 3. Optional optimizers (macOS/Linux/WSL2)
 
-The reference Mac used Headroom 0.37.0 and RTK 0.49.0. To reproduce that Headroom baseline:
+The reference Mac used Headroom 0.37.0 and RTK 0.49.0; RTK 1.3.0 was re-verified on 2026-12-16 (see validation.md). To reproduce that Headroom baseline:
 
 ```sh
 brew install uv rtk
