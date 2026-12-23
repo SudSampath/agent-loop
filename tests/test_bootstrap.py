@@ -302,7 +302,7 @@ class BootstrapTests(unittest.TestCase):
 
     @unittest.skipIf(WINDOWS, 'Optional launchd/systemd integration')
     def test_dream_schedule_runs_unattended_dream_nightly(self):
-        """Given an installed harness with a vault, when Dream is scheduled, then run it nightly from the workspace through the launcher."""
+        """Given an installed harness with a vault, when Dream is scheduled, then run it nightly in auto mode from the workspace through the launcher."""
         vault = self.base / 'my vault'
         vault.mkdir()
         (vault / 'INDEX.md').write_text('# Index\n')
@@ -327,7 +327,7 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         log = next((self.prefix / 'state/agent-loop/dream').glob('*.log')).read_text()
         out = json.loads(log.splitlines()[1])
-        self.assertEqual(out['args'], ['-p', '/dream --unattended', '--dangerously-skip-permissions', '--add-dir', str(vault.resolve())])
+        self.assertEqual(out['args'], ['-p', '/dream --unattended', '--permission-mode', 'auto', '--add-dir', str(vault.resolve())])
         self.assertIn('rc=0', log)
         self.dream_schedule('--propose-only')
         self.assertIn("'/dream --unattended --dry-run'", script.read_text())

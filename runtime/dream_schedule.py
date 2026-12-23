@@ -27,7 +27,7 @@ def tool_dirs():
 def script_content(launcher, workspace, vault, logs, propose_only, path_dirs):
     prompt = '/dream --unattended' + (' --dry-run' if propose_only else '')
     # One Claude run covers both clients: the skill reads Claude and Codex transcripts.
-    # Unattended file moves need the bypass flag; the skill itself never commits or pushes.
+    # Auto mode reviews unattended actions with a classifier; with -p, a blocked action is denied rather than prompting.
     return '\n'.join([
         '#!/bin/sh', 'set -u',
         # launchd and systemd do not read the shell profile that normally sets PATH.
@@ -36,7 +36,7 @@ def script_content(launcher, workspace, vault, logs, propose_only, path_dirs):
         f'mkdir -p {shlex.quote(str(logs))}',
         f'log={shlex.quote(str(logs))}/"$(date +%F).log"',
         '{', '  echo "== dream start $(date)"', '  rc=0',
-        f'  {shlex.quote(str(launcher))} -p {shlex.quote(prompt)} --dangerously-skip-permissions \\',
+        f'  {shlex.quote(str(launcher))} -p {shlex.quote(prompt)} --permission-mode auto \\',
         f'    --add-dir {shlex.quote(str(vault))} </dev/null || rc=$?',
         '  echo "== dream end $(date) rc=$rc"', '} >>"$log" 2>&1', 'exit "$rc"', ''])
 
@@ -138,5 +138,5 @@ def install(args):
         if subprocess.run(command).returncode:
             raise ValueError(f'Scheduler command failed: {shlex.join(command)}; files were written')
     print(f'Scheduled Dream daily at {args.hour:02d}:{args.minute:02d} local time. Logs: {logs}')
-    print('Warning: the run skips Claude permission prompts so it can archive memories and compress notes unattended.')
+    print('Note: the run uses Claude auto mode; actions its classifier blocks are denied, so check the log for skipped steps.')
     return 0
