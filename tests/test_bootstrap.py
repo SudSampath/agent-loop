@@ -293,6 +293,15 @@ class BootstrapTests(unittest.TestCase):
         link.symlink_to(rc)
         self.orca_shell('--rc', str(link), ok=False)
 
+    def test_writing_rules_reach_both_clients(self):
+        """Given the shared template, when the harness is installed, then both clients load the planning and Slack rules."""
+        self.install()
+        for path in (self.codex / 'AGENTS.md', self.claude / 'CLAUDE.md'):
+            text = path.read_text(encoding='utf-8')
+            for term in ('Never use the word "gate"', '"Proof of work:"', '`me/CORE-PREFERENCES.md`',
+                         '"Send" a Slack message means draft it'):
+                self.assertIn(term, text)
+
     def dream_schedule(self, *extra, ok=True):
         result = subprocess.run([sys.executable, str(ROOT / 'bootstrap.py'), 'dream-schedule',
             '--prefix', str(self.prefix), '--no-load', *extra],
