@@ -33,16 +33,16 @@ def routing_block(launchers, skip_permissions=False):
     return '\n'.join([*lines, 'fi', END]) + '\n'
 
 
-def merge_routing(old, block):
+def split_routing(old):
     for legacy, current in LEGACY.items():
         old = old.replace(legacy, current)
     if START in old or END in old:
         if old.count(START) != 1 or old.count(END) != 1 or old.index(START) > old.index(END):
             raise ValueError('Malformed Orca routing block; repair it before installing')
         before, rest = old.split(START)
-        _, after = rest.split(END)
-        return before + block.rstrip('\n') + after
-    return old + ('\n' if old and not old.endswith('\n') else '') + block
+        existing, after = rest.split(END)
+        return before, existing, after
+    return old + ('\n' if old and not old.endswith('\n') else ''), '', '\n'
 
 
 def install(args):
@@ -63,20 +63,27 @@ def install(args):
         if launcher.name == agent:
             raise ValueError(f'Select a named wrapper, not bare {agent}: {launcher}')
         launchers[agent] = launcher
-    block = routing_block(launchers, args.skip_permissions)
     planned = {}
     for value in args.rc:
         target = Path(value).expanduser().absolute()
         if target.is_symlink():
             raise ValueError(f'Refusing to replace symlink: {target}')
         old = target.read_text(encoding='utf-8') if target.exists() else ''
-        planned[target] = merge_routing(old, block)
-    for target, content in planned.items():
+        before, existing, after = split_routing(old)
+        skip = args.skip_permissions
+        if skip is None:
+            # Older installs store the choice only in the two generated launch commands.
+            commands = [line for line in existing.splitlines() if line.startswith('        *) command ')]
+            skip = len(commands) == 2 and all(
+                line.endswith(f' {flag} "$@" ;;') for line, flag in zip(commands, BYPASS.values()))
+        block = routing_block(launchers, skip)
+        planned[target] = (before + block.rstrip('\n') + after, block, skip)
+    for target, (content, block, skip) in planned.items():
         print(('Would update ' if args.dry_run else 'Update ') + str(target))
         if not args.dry_run:
             write(target, content)
-    print(block, end='')
+        print(block, end='')
+        if skip:
+            print('Warning: This routing skips approval prompts and disables the Codex sandbox.')
     print('Open a new Orca terminal after installing. Existing shells and running agents are unchanged.')
     print('Verify type codex and type claude there; aliases or explicit binary paths can bypass this routing.')
-    if args.skip_permissions:
-        print('Warning: Orca agents now skip approval prompts; Codex also runs without its sandbox.')

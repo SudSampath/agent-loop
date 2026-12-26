@@ -164,8 +164,8 @@ def main():
     p.add_argument('--rc', action='append', required=True, help='Bash/Zsh startup file; repeat for multiple files')
     p.add_argument('--codex-launcher', help='Existing Codex wrapper (default: PREFIX/bin/agent-loop-codex)')
     p.add_argument('--claude-launcher', help='Existing Claude wrapper (default: PREFIX/bin/agent-loop-claude)')
-    p.add_argument('--skip-permissions', action='store_true',
-                   help='Start routed agents with approval prompts (and the Codex sandbox) bypassed')
+    p.add_argument('--skip-permissions', action=argparse.BooleanOptionalAction,
+                   help='Bypass approvals and the Codex sandbox. Omit to preserve each file’s setting (default off)')
     p.add_argument('--dry-run', action='store_true')
     p = sub.add_parser('dream-schedule', help='Run Dream unattended every night through the Claude launcher')
     p.add_argument('--prefix', default='~/.local')
