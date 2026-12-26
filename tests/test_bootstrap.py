@@ -266,8 +266,28 @@ class BootstrapTests(unittest.TestCase):
                     self.assertEqual(run({'ORCA_TAB_ID': 'fixture'}, 'a b')[-3:], ['--', flag, 'a b'])
                     self.assertEqual(run({'ORCA_TAB_ID': 'fixture'}, '--version'), ['--version'])
                     self.assertEqual(run({}, 'a b'), ['a b'])
+        self.orca_shell('--no-skip-permissions')
         self.orca_shell()
         self.assertNotIn('dangerously', (self.base / 'shell rc').read_text())
+
+    @unittest.skipIf(WINDOWS, 'Optional Bash/Zsh integration')
+    def test_orca_shell_preserves_permissions_per_file(self):
+        """Given one opted-in file, when routing is reinstalled, then only that file keeps bypassing approvals."""
+        self.install('--optimizers')
+        self.orca_shell('--skip-permissions')
+        rc = self.base / 'shell rc'
+        original = rc.read_text()
+        other = self.base / 'other rc'
+        # Even matching commands outside the managed block must not opt a file in.
+        commands = ''.join(line for line in original.splitlines(True) if 'dangerously' in line)
+        unrelated = f"cat <<'EXAMPLE'\n{commands}EXAMPLE\n"
+        other.write_text(unrelated)
+        preview = self.orca_shell('--rc', str(other), '--dry-run')
+        self.assertEqual(preview.stdout.count('Warning:'), 1)
+        self.assertEqual(other.read_text(), unrelated)
+        self.orca_shell('--rc', str(other))
+        self.assertEqual(rc.read_text(), original)
+        self.assertNotIn('dangerously', other.read_text()[len(unrelated):])
 
     @unittest.skipIf(WINDOWS, 'Optional Bash/Zsh integration')
     def test_orca_shell_preview_preservation_and_validation(self):
