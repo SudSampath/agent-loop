@@ -18,7 +18,10 @@ def main():
         run_agent(binary, args)
     env_key, filename = ('CODEX_HOME', 'AGENTS.md') if agent == 'codex' else ('CLAUDE_CONFIG_DIR', 'CLAUDE.md')
     home = os.environ.get(env_key, cfg[agent + '_home'])
-    os.environ[env_key] = home
+    # Claude ties its login and settings file to an explicit CLAUDE_CONFIG_DIR, even the default
+    # path, so leave it unset there to share them with bare `claude`.
+    if agent != 'claude' or Path(home) != (Path.home() / '.claude').resolve():
+        os.environ.setdefault(env_key, home)
     for source in (Path(__file__).parent / 'skills').rglob('*.md'):
         target = Path(home) / 'skills' / source.relative_to(Path(__file__).parent / 'skills')
         if target.exists() and target.read_bytes() != source.read_bytes():
