@@ -26,7 +26,7 @@ class BootstrapTests(unittest.TestCase):
         self.env.pop('CLAUDE_CONFIG_DIR', None)
         for name in ('codex', 'claude', 'headroom', 'rtk'):
             p = self.bin / name
-            p.write_text('#!' + sys.executable + '\nimport os,sys,json\nprint(json.dumps({"args":sys.argv[1:],"codex_home":os.getenv("CODEX_HOME"),"orca":os.getenv("ORCA_TEST")}))\n')
+            p.write_text('#!' + sys.executable + '\nimport os,sys,json\nprint(json.dumps({"args":sys.argv[1:],"codex_home":os.getenv("CODEX_HOME"),"claude_home":os.getenv("CLAUDE_CONFIG_DIR"),"orca":os.getenv("ORCA_TEST")}))\n')
             p.chmod(0o700)
             if WINDOWS:
                 shim = self.bin / (name + '.ps1')
@@ -82,6 +82,26 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual(out['codex_home'], str(active))
         self.assertTrue((active / 'AGENTS.md').exists())
         self.assertTrue((active / 'skills/draft-prd/SKILL.md').exists())
+
+    def test_default_claude_home_keeps_regular_login(self):
+        """Given the standard Claude home, when launched, then leave CLAUDE_CONFIG_DIR unset; pass custom or injected homes on."""
+        def claude_home(**extra):
+            result = subprocess.run(self.launcher('claude'), env=dict(self.env, **extra),
+                                    capture_output=True, text=True, encoding='utf-8', check=True)
+            return json.loads(result.stdout)['claude_home']
+
+        user = self.base / 'home'
+        user.mkdir()
+        self.env.update(HOME=str(user), USERPROFILE=str(user))
+        self.install()
+        self.assertEqual(claude_home(), str(self.claude.resolve()))
+        self.claude = user / '.claude'
+        self.install()
+        self.assertIsNone(claude_home())
+        self.assertTrue((self.claude / 'CLAUDE.md').exists())
+        active = self.base / 'orca runtime'
+        self.assertEqual(claude_home(CLAUDE_CONFIG_DIR=str(active)), str(active))
+        self.assertTrue((active / 'CLAUDE.md').exists())
 
     def test_help_does_not_mutate_runtime(self):
         """Given a fresh runtime home, when help is requested, then no configuration is created."""
